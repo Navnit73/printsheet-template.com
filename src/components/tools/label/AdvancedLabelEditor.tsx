@@ -908,6 +908,7 @@ export function AdvancedLabelEditor(props: AdvancedLabelEditorProps) {
       <BackgroundPanel
         side={side}
         sideName="front"
+        cardAspect={W / H}
         brandColors={brandColors}
         onSetBackground={(bg, group) => onSetBackground(bg, group)}
         onAddBrandColor={handleAddBrandColor}

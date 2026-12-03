@@ -918,6 +918,7 @@ const TOUR_SEEN_KEY = "printsheet_card_tour_seen_v1";
 function stripHeavyOriginalSrc(design: CardDesign): CardDesign {
   const cleanSide = (s: SideDesign): SideDesign => ({
     ...s,
+    background: s.background?.type === "image" ? { ...s.background, originalSrc: undefined } : s.background,
     layers: s.layers.map((l) => (l.kind === "image" ? { ...l, originalSrc: undefined } : l)),
   });
   return { front: cleanSide(design.front), back: cleanSide(design.back) };

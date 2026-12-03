@@ -26,6 +26,8 @@ import {
 } from "lucide-react";
 import { checkGridFit, fileToDataUrl, loadImageElement, PAPER_SIZES, PRINTER_SAFE_MARGIN_MM } from "@/lib/pdf-utils";
 import { useNumberField } from "@/lib/use-number-field";
+import { DEFAULT_CROP, renderCropToDataUrl, type CropState } from "@/lib/crop";
+import { CropEditor } from "@/components/tools/ui/CropEditor";
 import { CARD_FONTS, getCardFont, type FontCategory } from "./fonts";
 import {
   PAPER_SHORT,
@@ -419,9 +421,32 @@ const PATTERN_OPTIONS: Array<{ id: PatternKind; label: string }> = [
   { id: "diamonds", label: "Diamonds" },
 ];
 
+/** Zoom / drag the background photo inside a card-shaped frame; applies after a short pause. */
+function BgCropControl({
+  src,
+  aspect,
+  initial,
+  onApply,
+}: {
+  src: string;
+  aspect: number;
+  initial: CropState;
+  onApply: (crop: CropState) => void;
+}) {
+  const [crop, setCrop] = useState<CropState>(initial);
+  const timer = useRef<number | undefined>(undefined);
+  const change = (next: CropState) => {
+    setCrop(next);
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => onApply(next), 200);
+  };
+  return <CropEditor src={src} aspect={aspect} value={crop} onChange={change} label="Zoom & position photo" />;
+}
+
 export function BackgroundPanel({
   side,
   sideName,
+  cardAspect,
   brandColors,
   onSetBackground,
   onAddBrandColor,
@@ -431,6 +456,8 @@ export function BackgroundPanel({
 }: {
   side: SideDesign;
   sideName: "front" | "back";
+  /** width / height of the card, so a zoomed background photo fills it exactly */
+  cardAspect: number;
   brandColors: string[];
   onSetBackground: (bg: SideBackground, group?: string) => void;
   onAddBrandColor: (hex: string) => void;
@@ -459,6 +486,8 @@ export function BackgroundPanel({
       onSetBackground({
         type: "image",
         src: dataUrl,
+        originalSrc: dataUrl,
+        crop: DEFAULT_CROP,
         fit: "cover",
         opacity: 1,
         tint: "none",
@@ -466,6 +495,20 @@ export function BackgroundPanel({
       });
     } catch {
       onError("Could not read that background image. Try a PNG or JPG.");
+    }
+  }
+
+  // Bake the zoom/position into `src` so every renderer (canvas, PDF, PNG, SVG) prints the same crop.
+  async function applyBgCrop(crop: CropState) {
+    if (bg.type !== "image" || !bg.src) return;
+    try {
+      const original = bg.originalSrc ?? bg.src;
+      const img = await loadImageElement(original);
+      const outW = Math.min(1600, img.naturalWidth || 1600);
+      const src = renderCropToDataUrl(img, outW, outW / cardAspect, crop, "image/jpeg", 0.9);
+      onSetBackground({ ...bg, src, originalSrc: original, crop, fit: "cover" }, `bg-crop-${sideName}`);
+    } catch {
+      onError("Could not resize that background photo.");
     }
   }
 
@@ -671,10 +714,20 @@ export function BackgroundPanel({
           />
           {bg.src ? (
             <div className="space-y-3">
-              <div className="relative overflow-hidden rounded-2xl ring-1 ring-zinc-200" style={{ aspectRatio: "90 / 55" }}>
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={bg.src} alt="Background" className="h-full w-full object-cover" />
-              </div>
+              {bg.fit === "contain" ? (
+                <div className="relative overflow-hidden rounded-2xl ring-1 ring-zinc-200" style={{ aspectRatio: `${cardAspect}` }}>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={bg.src} alt="Background" className="h-full w-full object-contain" />
+                </div>
+              ) : (
+                <BgCropControl
+                  key={bg.originalSrc ?? bg.src}
+                  src={bg.originalSrc ?? bg.src}
+                  aspect={cardAspect}
+                  initial={bg.crop ?? DEFAULT_CROP}
+                  onApply={(crop) => void applyBgCrop(crop)}
+                />
+              )}
               <div className="flex gap-1.5">
                 <button
                   type="button"
@@ -696,7 +749,10 @@ export function BackgroundPanel({
                   <button
                     key={fit}
                     type="button"
-                    onClick={() => onSetBackground({ ...bg, fit })}
+                    onClick={() =>
+                      // "Fit inside" shows the whole uncropped photo; "Fill card" starts from a centred crop.
+                      onSetBackground({ ...bg, fit, src: bg.originalSrc ?? bg.src, crop: DEFAULT_CROP })
+                    }
                     className={`rounded-xl py-1.5 text-xs font-semibold cursor-pointer ${
                       bg.fit === fit ? "bg-[#4d7c0f] text-white" : "bg-[#f5f5f7] text-zinc-700"
                     }`}

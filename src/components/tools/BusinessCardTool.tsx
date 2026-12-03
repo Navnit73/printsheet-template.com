@@ -24,8 +24,9 @@ import {
   loadImageElement,
   PAPER_SIZES,
   PRINTER_SAFE_MARGIN_MM,
-  renderImageToBoxDataUrl,
 } from "@/lib/pdf-utils";
+import { DEFAULT_CROP, renderCropToDataUrl, type CropState } from "@/lib/crop";
+import { CropEditor } from "@/components/tools/ui/CropEditor";
 import { useNumberField } from "@/lib/use-number-field";
 import {
   FieldHint,
@@ -393,6 +394,9 @@ export function BusinessCardTool({
   const [qrState, setQrState] = useState<{ target: string; url: string }>({ target: "", url: "" });
   const [uploadedFront, setUploadedFront] = useState<string | null>(null);
   const [uploadedName, setUploadedName] = useState<string>("");
+  /** Zoom / position of the uploaded design inside the card frame. */
+  const [uploadCrop, setUploadCrop] = useState<CropState>(DEFAULT_CROP);
+  const [uploadedPreview, setUploadedPreview] = useState<{ src: string; url: string } | null>(null);
   const [logo, setLogo] = useState<{ src: string; w: number; h: number; name: string } | null>(null);
   const [cutGuideStyle, setCutGuideStyle] = useState<CutGuideStyle>("dashed-grid");
   const [singleCut, setSingleCut] = useState(false);
@@ -857,6 +861,7 @@ export function BusinessCardTool({
     }
     try {
       setUploadedFront(await fileToDataUrl(file));
+      setUploadCrop(DEFAULT_CROP);
       setUploadedName(file.name);
       setMode("upload");
       setStatus(null);
@@ -940,9 +945,10 @@ export function BusinessCardTool({
           });
 
         if (mode === "upload" && uploadedFront) {
-          const prepared = await renderImageToBoxDataUrl(uploadedFront, sheet.cardW / sheet.cardH, "cover");
+          const img = await loadImageElement(uploadedFront);
+          const fitted = renderCropToDataUrl(img, 1200, 1200 / (sheet.cardW / sheet.cardH), uploadCrop);
           for (const [x, y] of cells) {
-            doc.addImage(prepared.dataUrl, prepared.format, x, y, sheet.cardW, sheet.cardH);
+            doc.addImage(fitted, "JPEG", x, y, sheet.cardW, sheet.cardH);
           }
         } else {
           const els = isBlank
@@ -1044,6 +1050,25 @@ export function BusinessCardTool({
     );
   }
 
+  // Small baked preview of the zoomed design so the sheet preview matches the PDF exactly.
+  useEffect(() => {
+    if (!uploadedFront) return;
+    let cancelled = false;
+    const t = window.setTimeout(async () => {
+      try {
+        const img = await loadImageElement(uploadedFront);
+        const url = renderCropToDataUrl(img, 600, 600 / (sheet.cardW / sheet.cardH), uploadCrop);
+        if (!cancelled) setUploadedPreview({ src: uploadedFront, url });
+      } catch {
+        // keep the plain centred preview
+      }
+    }, 120);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(t);
+    };
+  }, [uploadedFront, uploadCrop, sheet.cardW, sheet.cardH]);
+
   /* ---- Preview pieces ---- */
   const cardFace = (which: "front" | "back") => {
     if (which === "back") {
@@ -1052,7 +1077,7 @@ export function BusinessCardTool({
     if (mode === "upload") {
       return uploadedFront ? (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={uploadedFront} alt="Your card design" className="absolute inset-0 h-full w-full object-cover" />
+        <img src={uploadedPreview?.src === uploadedFront ? uploadedPreview.url : uploadedFront} alt="Your card design" className="absolute inset-0 h-full w-full object-cover" />
       ) : null;
     }
     if (blankView) return null;
@@ -1543,6 +1568,15 @@ export function BusinessCardTool({
                       clearStatus();
                     }}
                     thumbAspect={`${sheet.cardW} / ${sheet.cardH}`}
+                  />
+                ) : null}
+                {uploadedFront ? (
+                  <CropEditor
+                    src={uploadedFront}
+                    aspect={sheet.cardW / sheet.cardH}
+                    value={uploadCrop}
+                    onChange={setUploadCrop}
+                    label="Zoom & position your design"
                   />
                 ) : (
                   <UploadDropzone

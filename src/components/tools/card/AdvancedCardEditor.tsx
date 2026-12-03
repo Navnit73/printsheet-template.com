@@ -950,6 +950,7 @@ export function AdvancedCardEditor(props: AdvancedCardEditorProps) {
       <BackgroundPanel
         side={sideDesign}
         sideName={activeSide}
+        cardAspect={W / H}
         brandColors={brandColors}
         onSetBackground={(bg, group) => onSetBackground(activeSide, bg, group)}
         onAddBrandColor={handleAddBrandColor}

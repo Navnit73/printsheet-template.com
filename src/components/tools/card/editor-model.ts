@@ -1,4 +1,5 @@
 import type { FittedTextOptions, PdfFontFamily } from "@/lib/pdf-utils";
+import type { CropState } from "@/lib/crop";
 import { getCardFont } from "./fonts";
 import {
   hexToRgb,
@@ -25,7 +26,17 @@ export type SideBackground =
   | { type: "solid"; color: string }
   | { type: "gradient"; from: string; to: string; angle: number }
   | { type: "pattern"; bg: string; fg: string; pattern: PatternKind; opacity: number; scale: number }
-  | { type: "image"; src: string; fit: "cover" | "contain"; opacity: number; tint?: string; tintOpacity?: number };
+  | {
+      type: "image";
+      src: string;
+      fit: "cover" | "contain";
+      opacity: number;
+      tint?: string;
+      tintOpacity?: number;
+      /** Uncropped upload; `src` is this cropped to the card's aspect using `crop`. */
+      originalSrc?: string;
+      crop?: CropState;
+    };
 
 export type LabelSlotKey =
   | "title"
